@@ -16,7 +16,9 @@
     body {
       margin: 0;
       overflow: hidden;
-      cursor: pointer; /* клик включает музыку */
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
 
       background-color: #222;
       background-image: url('fon.png');
@@ -47,6 +49,12 @@
     .card {
       position: absolute;
       visibility: hidden;
+      touch-action: none;   /* чтобы палец таскал кота, а не скроллил страницу */
+      cursor: grab;
+    }
+
+    .card.dragging {
+      cursor: grabbing;
     }
 
     .photo {
@@ -55,6 +63,7 @@
       object-fit: contain;
       transform-origin: 50% 85%;
       will-change: transform;
+      pointer-events: none; /* клики/пальцы проходят на карточку, не на картинку */
 
       background: none;
       border: none;
@@ -73,26 +82,25 @@
   <script>
     // =====================================================
     // КРИТЕРИИ
-    let ANGLE = 12;   // градусы покачивания
-    let SPEED = 8.5;  // СКОРОСТЬ: было 7.7, стало чуть быстрее
+    let ANGLE = 12;   // градусы покачивания (в обе стороны)
+    let SPEED = 8.5;  // скорость
 
-    // ЗАДЕРЖКА НА ОДНУ СТОРОНУ (прям чуть-чуть)
-    const HOLD_SIDE  = 1;     // 1 = задерживается справа, -1 = слева
-    const HOLD_START = 0.85;  // с какой точки качка начинает задерживаться (0..1)
-    const HOLD_SOFT  = 0.0001;  // сила залипания: меньше = задержка заметнее
+    const HOLD_START = 0.9;  // мини-задержка в крайнем положении
+    const HOLD_SOFT  = 0.6;  // сила задержки (больше = слабее)
 
-    // МИНИМУМ И МАКСИМУМ КАРТИНОК
     const MIN_IMAGES = 15;
     const MAX_IMAGES = 15;
 
-    // РАСКЛАДКА
     const TILT_MIN = -10, TILT_MAX = 10;
     const FILL = 0.8;
     // =====================================================
 
     const field = document.getElementById('field');
+    const audio = document.getElementById('audio');
     const photos = [];
     const loadedSrcs = [];
+
+    let topZ = 100; // кто последний тронут — тот сверху
 
     const exts = ['.png','.jpg','.jpeg','.webp','.gif','.PNG','.JPG','.JPEG','.WEBP','.GIF'];
 
@@ -106,6 +114,56 @@
         [arr[i], arr[j]] = [arr[j], arr[i]];
       }
       return arr;
+    }
+
+    /* ============ ПЕРЕТАСКИВАНИЕ ПАЛЬЦЕМ / МЫШКОЙ ============ */
+    function makeDraggable(card) {
+      let dragging = false;
+      let startX = 0, startY = 0;
+      let baseLeft = 0, baseTop = 0;
+
+      card.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        card.classList.add('dragging');
+        card.setPointerCapture(e.pointerId);
+
+        startX = e.clientX;
+        startY = e.clientY;
+        baseLeft = card.offsetLeft;
+        baseTop  = card.offsetTop;
+
+        card.style.zIndex = String(++topZ); // подняли кота поверх остальных
+        e.preventDefault();
+      });
+
+      card.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+
+        const W = field.clientWidth;
+        const H = field.clientHeight;
+        const w = card.offsetWidth;
+        const h = card.offsetHeight;
+
+        let x = baseLeft + (e.clientX - startX);
+        let y = baseTop  + (e.clientY - startY);
+
+        // можно таскать по всему фону, но кот не теряется за экраном полностью
+        x = Math.min(Math.max(x, -w / 2), W - w / 2);
+        y = Math.min(Math.max(y, -h / 2), H - h / 2);
+
+        card.style.left = x + 'px';
+        card.style.top  = y + 'px';
+      });
+
+      const stopDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        card.classList.remove('dragging');
+        try { card.releasePointerCapture(e.pointerId); } catch (_) {}
+      };
+
+      card.addEventListener('pointerup', stopDrag);
+      card.addEventListener('pointercancel', stopDrag);
     }
 
     function scatterAll() {
@@ -153,11 +211,14 @@
       img.className = 'photo';
       img.src = src;
       img.alt = 'Кот-батон';
+      img.draggable = false;
 
-      img.dataset.phase = (photos.length * 0.65 + Math.random() * 0.35).toFixed(3);
+      img.dataset.phase = (Math.random() * Math.PI * 2).toFixed(3);
+      img.dataset.hold = Math.random() < 0.5 ? '1' : '-1';
 
       card.appendChild(img);
       field.appendChild(card);
+      makeDraggable(card);
       photos.push(img);
     }
 
@@ -201,8 +262,7 @@
       resizeTimer = setTimeout(scatterAll, 150);
     });
 
-    // ================= МУЗЫКА И ПОКАЧИВАНИЕ =================
-    const audio = document.getElementById('audio');
+    // ================= КАЧАНИЕ (СТАРТУЕТ СРАЗУ) =================
     let playing = false;
     let rafId = null;
     let animationTime = 0;
@@ -219,14 +279,13 @@
       photos.forEach((img) => {
         const phase = Number(img.dataset.phase || 0);
         const x = animationTime * SPEED + phase;
+
         let s = Math.sin(x);
 
-        // МИНИ-ЗАДЕРЖКА НА ОДНОЙ СТОРОНЕ:
-        // верхушка волны чуть сплющивается,
-        // поэтому кот там на мгновение задерживается
-        if (HOLD_SIDE >= 0 && s > HOLD_START) {
+        const side = Number(img.dataset.hold || 1);
+        if (side > 0 && s > HOLD_START) {
           s = HOLD_START + (s - HOLD_START) * HOLD_SOFT;
-        } else if (HOLD_SIDE < 0 && s < -HOLD_START) {
+        } else if (side < 0 && s < -HOLD_START) {
           s = -(HOLD_START + (-s - HOLD_START) * HOLD_SOFT);
         }
 
@@ -238,32 +297,31 @@
     }
 
     function startAnimation() {
+      if (playing) return;
       playing = true;
       lastFrame = null;
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(animate);
     }
 
-    function stopAnimation() {
-      playing = false;
-      lastFrame = null;
-      cancelAnimationFrame(rafId);
-      photos.forEach((img) => img.style.transform = 'rotate(0deg)');
+    // ============ АВТОСТАРТ: НИКАКИХ КНОПОК И ПАУЗ ============
+    // Качание начинается сразу при открытии сайта.
+    startAnimation();
+
+    // Музыка пробуем включиться сама.
+    // Если браузер запретит звук без действия пользователя,
+    // он включится при ПЕРВОМ ЖЕ касании/клике (в том числе когда потащишь кота).
+    function unlockAudio() {
+      audio.play().catch(() => {});
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+      window.removeEventListener('touchstart', unlockAudio);
     }
 
-    // ПЕРВЫЙ КЛИК = музыка включилась, ВТОРОЙ = пауза
-    document.addEventListener('click', async () => {
-      try {
-        if (!playing) {
-          await audio.play();
-          startAnimation();
-        } else {
-          audio.pause();
-          stopAnimation();
-        }
-      } catch (err) {
-        console.error('Не удалось включить музыку:', err);
-      }
+    audio.play().catch(() => {
+      window.addEventListener('pointerdown', unlockAudio);
+      window.addEventListener('keydown', unlockAudio);
+      window.addEventListener('touchstart', unlockAudio);
     });
   </script>
 
