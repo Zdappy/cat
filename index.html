@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Коты-батоны под музыку</title>
+
+  <style>
+    :root {
+      /* ЗАТЕМНЕНИЕ ФОНА: 0 = ярко, 1 = черно */
+      --dim: 0.4;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      overflow: hidden;
+      cursor: pointer; /* клик включает музыку */
+
+      background-color: #222;
+      background-image: url('fon.png');
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+    }
+
+    /* ТЁМНАЯ НАКЛАДКА ПОВЕРХ ФОНА */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, var(--dim));
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .field {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 100vh;
+      height: 100svh;
+      overflow: hidden;
+    }
+
+    .card {
+      position: absolute;
+      visibility: hidden;
+    }
+
+    .photo {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      transform-origin: 50% 85%;
+      will-change: transform;
+
+      background: none;
+      border: none;
+      box-shadow: none;
+      border-radius: 0;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div id="field" class="field"></div>
+
+  <audio id="audio" src="music.mp3" loop></audio>
+
+  <script>
+    // =====================================================
+    // КРИТЕРИИ
+    let ANGLE = 12;   // градусы покачивания
+    let SPEED = 8.5;  // СКОРОСТЬ: было 7.7, стало чуть быстрее
+
+    // ЗАДЕРЖКА НА ОДНУ СТОРОНУ (прям чуть-чуть)
+    const HOLD_SIDE  = 1;     // 1 = задерживается справа, -1 = слева
+    const HOLD_START = 0.85;  // с какой точки качка начинает задерживаться (0..1)
+    const HOLD_SOFT  = 0.0001;  // сила залипания: меньше = задержка заметнее
+
+    // МИНИМУМ И МАКСИМУМ КАРТИНОК
+    const MIN_IMAGES = 15;
+    const MAX_IMAGES = 15;
+
+    // РАСКЛАДКА
+    const TILT_MIN = -10, TILT_MAX = 10;
+    const FILL = 0.8;
+    // =====================================================
+
+    const field = document.getElementById('field');
+    const photos = [];
+    const loadedSrcs = [];
+
+    const exts = ['.png','.jpg','.jpeg','.webp','.gif','.PNG','.JPG','.JPEG','.WEBP','.GIF'];
+
+    function rand(a, b) {
+      return a + Math.random() * (b - a);
+    }
+
+    function shuffle(arr) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function scatterAll() {
+      const W = field.clientWidth || window.innerWidth;
+      const H = field.clientHeight || window.innerHeight;
+      const n = photos.length;
+      if (!n) return;
+
+      const cols = Math.max(1, Math.ceil(Math.sqrt(n * (W / H))));
+      const rows = Math.max(1, Math.ceil(n / cols));
+      const cellW = W / cols;
+      const cellH = H / rows;
+
+      const cardW = cellW * FILL;
+      const cardH = cellH * FILL;
+
+      const cells = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) cells.push([c, r]);
+      }
+      shuffle(cells);
+
+      photos.forEach((img, i) => {
+        const card = img.parentElement;
+        const [c, r] = cells[i % cells.length];
+
+        const x = c * cellW + rand(0, cellW - cardW);
+        const y = r * cellH + rand(0, cellH - cardH);
+
+        card.style.width  = cardW + 'px';
+        card.style.height = cardH + 'px';
+        card.style.left   = x + 'px';
+        card.style.top    = y + 'px';
+        card.style.transform = `rotate(${rand(TILT_MIN, TILT_MAX).toFixed(1)}deg)`;
+        card.style.zIndex = String(1 + Math.floor(Math.random() * 100));
+        card.style.visibility = 'visible';
+      });
+    }
+
+    function addCat(src) {
+      const card = document.createElement('div');
+      card.className = 'card';
+
+      const img = document.createElement('img');
+      img.className = 'photo';
+      img.src = src;
+      img.alt = 'Кот-батон';
+
+      img.dataset.phase = (photos.length * 0.65 + Math.random() * 0.35).toFixed(3);
+
+      card.appendChild(img);
+      field.appendChild(card);
+      photos.push(img);
+    }
+
+    let doneCount = 0;
+
+    function finishOne() {
+      doneCount++;
+      if (doneCount === MAX_IMAGES) {
+        let i = 0;
+        while (photos.length < MIN_IMAGES && loadedSrcs.length > 0) {
+          addCat(loadedSrcs[i % loadedSrcs.length]);
+          i++;
+        }
+        scatterAll();
+      }
+    }
+
+    function tryLoad(num, extIndex) {
+      if (extIndex >= exts.length) {
+        finishOne();
+        return;
+      }
+      const src = `baton/${num}${exts[extIndex]}`;
+      const tester = new Image();
+      tester.onload = () => {
+        loadedSrcs.push(src);
+        addCat(src);
+        finishOne();
+      };
+      tester.onerror = () => tryLoad(num, extIndex + 1);
+      tester.src = src;
+    }
+
+    for (let num = 1; num <= MAX_IMAGES; num++) {
+      tryLoad(num, 0);
+    }
+
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(scatterAll, 150);
+    });
+
+    // ================= МУЗЫКА И ПОКАЧИВАНИЕ =================
+    const audio = document.getElementById('audio');
+    let playing = false;
+    let rafId = null;
+    let animationTime = 0;
+    let lastFrame = null;
+
+    function animate(now) {
+      if (!playing) return;
+
+      if (lastFrame === null) lastFrame = now;
+      const dt = (now - lastFrame) / 1000;
+      lastFrame = now;
+      animationTime += dt;
+
+      photos.forEach((img) => {
+        const phase = Number(img.dataset.phase || 0);
+        const x = animationTime * SPEED + phase;
+        let s = Math.sin(x);
+
+        // МИНИ-ЗАДЕРЖКА НА ОДНОЙ СТОРОНЕ:
+        // верхушка волны чуть сплющивается,
+        // поэтому кот там на мгновение задерживается
+        if (HOLD_SIDE >= 0 && s > HOLD_START) {
+          s = HOLD_START + (s - HOLD_START) * HOLD_SOFT;
+        } else if (HOLD_SIDE < 0 && s < -HOLD_START) {
+          s = -(HOLD_START + (-s - HOLD_START) * HOLD_SOFT);
+        }
+
+        const deg = ANGLE * s;
+        img.style.transform = `rotate(${deg.toFixed(2)}deg)`;
+      });
+
+      rafId = requestAnimationFrame(animate);
+    }
+
+    function startAnimation() {
+      playing = true;
+      lastFrame = null;
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(animate);
+    }
+
+    function stopAnimation() {
+      playing = false;
+      lastFrame = null;
+      cancelAnimationFrame(rafId);
+      photos.forEach((img) => img.style.transform = 'rotate(0deg)');
+    }
+
+    // ПЕРВЫЙ КЛИК = музыка включилась, ВТОРОЙ = пауза
+    document.addEventListener('click', async () => {
+      try {
+        if (!playing) {
+          await audio.play();
+          startAnimation();
+        } else {
+          audio.pause();
+          stopAnimation();
+        }
+      } catch (err) {
+        console.error('Не удалось включить музыку:', err);
+      }
+    });
+  </script>
+
+</body>
+</html>
