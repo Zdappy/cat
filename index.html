@@ -9,6 +9,13 @@
     :root {
       /* ЗАТЕМНЕНИЕ ФОНА: 0 = ярко, 1 = черно */
       --dim: 0.4;
+
+      /* ========================================= */
+      /* РАЗМЕР КАРТИНКИ: больше 100% = крупнее    */
+      /* 160% обрезает пустые поля вокруг кота     */
+      /* хочешь ещё крупнее — ставь 180%, 200%     */
+      /* ========================================= */
+      --zoom: 160%;
     }
 
     * { box-sizing: border-box; }
@@ -27,7 +34,6 @@
       background-repeat: no-repeat;
     }
 
-    /* ТЁМНАЯ НАКЛАДКА ПОВЕРХ ФОНА */
     body::before {
       content: '';
       position: fixed;
@@ -49,21 +55,24 @@
     .card {
       position: absolute;
       visibility: hidden;
-      touch-action: none;   /* чтобы палец таскал кота, а не скроллил страницу */
+      touch-action: none;
       cursor: grab;
     }
 
-    .card.dragging {
-      cursor: grabbing;
-    }
+    .card.dragging { cursor: grabbing; }
 
     .photo {
-      width: 100%;
-      height: 100%;
+      /* увеличенная картинка по центру карточки */
+      position: absolute;
+      width: var(--zoom);
+      height: var(--zoom);
+      left: calc(50% - var(--zoom) / 2);
+      top:  calc(50% - var(--zoom) / 2);
+
       object-fit: contain;
       transform-origin: 50% 85%;
       will-change: transform;
-      pointer-events: none; /* клики/пальцы проходят на карточку, не на картинку */
+      pointer-events: none;
 
       background: none;
       border: none;
@@ -77,22 +86,22 @@
 
   <div id="field" class="field"></div>
 
-  <audio id="audio" src="music.mp3" loop></audio>
+  <audio id="audio" src="music.mp3" loop preload="auto"></audio>
 
   <script>
     // =====================================================
     // КРИТЕРИИ
-    let ANGLE = 12;   // градусы покачивания (в обе стороны)
-    let SPEED = 8.5;  // скорость
+    let ANGLE = 12;
+    let SPEED = 8.5;
 
-    const HOLD_START = 0.9;  // мини-задержка в крайнем положении
-    const HOLD_SOFT  = 0.6;  // сила задержки (больше = слабее)
+    const HOLD_START = 0.9;
+    const HOLD_SOFT  = 0.6;
 
     const MIN_IMAGES = 15;
     const MAX_IMAGES = 15;
 
     const TILT_MIN = -10, TILT_MAX = 10;
-    const FILL = 0.8;
+    const FILL = 0.95; // карточки почти во всю клетку = коты больше
     // =====================================================
 
     const field = document.getElementById('field');
@@ -100,7 +109,7 @@
     const photos = [];
     const loadedSrcs = [];
 
-    let topZ = 100; // кто последний тронут — тот сверху
+    let topZ = 100;
 
     const exts = ['.png','.jpg','.jpeg','.webp','.gif','.PNG','.JPG','.JPEG','.WEBP','.GIF'];
 
@@ -132,7 +141,7 @@
         baseLeft = card.offsetLeft;
         baseTop  = card.offsetTop;
 
-        card.style.zIndex = String(++topZ); // подняли кота поверх остальных
+        card.style.zIndex = String(++topZ);
         e.preventDefault();
       });
 
@@ -147,7 +156,6 @@
         let x = baseLeft + (e.clientX - startX);
         let y = baseTop  + (e.clientY - startY);
 
-        // можно таскать по всему фону, но кот не теряется за экраном полностью
         x = Math.min(Math.max(x, -w / 2), W - w / 2);
         y = Math.min(Math.max(y, -h / 2), H - h / 2);
 
@@ -262,7 +270,7 @@
       resizeTimer = setTimeout(scatterAll, 150);
     });
 
-    // ================= КАЧАНИЕ (СТАРТУЕТ СРАЗУ) =================
+    // ================= КАЧАНИЕ =================
     let playing = false;
     let rafId = null;
     let animationTime = 0;
@@ -304,25 +312,24 @@
       rafId = requestAnimationFrame(animate);
     }
 
-    // ============ АВТОСТАРТ: НИКАКИХ КНОПОК И ПАУЗ ============
-    // Качание начинается сразу при открытии сайта.
-    startAnimation();
+    // ============ АВТОСТАРТ БЕЗ КНОПОК И ПАУЗ ============
+    startAnimation(); // качание сразу при открытии
 
-    // Музыка пробуем включиться сама.
-    // Если браузер запретит звук без действия пользователя,
-    // он включится при ПЕРВОМ ЖЕ касании/клике (в том числе когда потащишь кота).
-    function unlockAudio() {
-      audio.play().catch(() => {});
-      window.removeEventListener('pointerdown', unlockAudio);
-      window.removeEventListener('keydown', unlockAudio);
-      window.removeEventListener('touchstart', unlockAudio);
+    // Звук: пробуем сразу, а если браузер против —
+    // пробуем ПРИ КАЖДОМ касании/клике, ПОКА НЕ ВКЛЮЧИТСЯ.
+    const unlockEvents = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'];
+
+    function tryPlay() {
+      const p = audio.play();
+      if (p && p.then) {
+        p.then(() => {
+          unlockEvents.forEach(ev => window.removeEventListener(ev, tryPlay));
+        }).catch(() => {});
+      }
     }
 
-    audio.play().catch(() => {
-      window.addEventListener('pointerdown', unlockAudio);
-      window.addEventListener('keydown', unlockAudio);
-      window.addEventListener('touchstart', unlockAudio);
-    });
+    unlockEvents.forEach(ev => window.addEventListener(ev, tryPlay, { passive: true }));
+    tryPlay();
   </script>
 
 </body>
